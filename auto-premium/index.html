@@ -364,6 +364,7 @@ let listenersAttached = false;
 let listingsCache = [];
 let selectedSet = new Set();
 let isBgRunning = false;
+let _sawPcRunning = false;  // 이 화면에서 PC 등록 진행 중을 실제로 봤는지 (자동 불러오기 조건)
 let lastPresenceTs = 0;
 
 // PC 신호 — PC 가 20초마다 push 하는 presence timestamp 기준
@@ -536,6 +537,14 @@ function renderStatus(status) {
   const stale = stAge > 10 * 60 * 1000;
   isBgRunning = !stale && total > 0 && done < total && !(msg.includes('완료'));
 
+  // 등록 끝나면 매물 자동 불러오기 — PC 가 진행 중인 걸 이 화면에서 직접 본 뒤
+  // '작업 완료' 로 바뀌는 순간에만 1번 (앱 새로 열 때 이미 완료 상태면 안 보냄)
+  if (isBgRunning) _sawPcRunning = true;
+  else if (_sawPcRunning && msg.includes('작업 완료')) {
+    _sawPcRunning = false;
+    setTimeout(() => { window.doRefresh(); }, 3000);
+  }
+
   // status-mini 갱신 (진행 중이거나 완료 메시지 있을 때만 표시)
   const mini = document.getElementById('status-mini');
   if (msg || total > 0) {
@@ -565,6 +574,11 @@ function updateStartStopBtn() {
     btn.textContent = '🛑 다음 매물부터 중지';
     btn.classList.add('danger');
     btn.disabled = false;
+  } else if (isRefreshingUI) {
+    // 불러오는 동안 시작 잠금 — 불러오기가 끝나며 체크를 지워서 "선택 매물 없음" 실패 방지
+    btn.textContent = '🔄 매물 불러오는 중...';
+    btn.classList.remove('danger');
+    btn.disabled = true;
   } else {
     // summary 와 동일하게 validNums 필터 — stale 선택 거름
     const arr = Array.isArray(listingsCache) ? listingsCache : Object.values(listingsCache);
@@ -708,6 +722,7 @@ function setRefreshingUI(on) {
     btn.textContent = '📋 PC 에서 매물 불러오기';
     // listings 안 spinner 는 renderListings 가 새 매물로 알아서 교체
   }
+  updateStartStopBtn();
 }
 
 window.cancelRefresh = function() {
